@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Still-Tracker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0f766e">
+<style>
+:root{--bg:#f1f5f4;--card:#fff;--ink:#18302f;--mut:#566e6c;--line:#cfdedb;--acc:#0f766e;--on:#fff;--l:#0f766e;--r:#b4537a;--b:#7a68b8;color-scheme:light}
+.dark{--bg:#0d1718;--card:#152325;--ink:#dcebe8;--mut:#93aca9;--line:#2a4042;--acc:#5cc4b6;--on:#08201d;--l:#5cc4b6;--r:#e08bae;--b:#ab9ae6;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100dvh;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(84px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
+main{max-width:480px;margin:auto;padding:12px}
+section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+h2{font-size:1rem;margin:0 0 10px}
+button,input,select{font:inherit;color:inherit;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:6px 10px;width:100%}
+button{font-weight:600;touch-action:manipulation}
+button.pri,button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;margin-top:8px}
+label{font-size:.85rem;color:var(--mut)}
+#last{font-size:1.1rem;font-weight:600}
+#clock{font-size:4rem;text-align:center;font-variant-numeric:tabular-nums;margin:8px 0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+small,#status{color:var(--mut);font-size:.8rem}
+.item{border-top:1px solid var(--line);padding:10px 0}
+.kpi{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kpi div{border:1px solid var(--line);border-radius:12px;padding:10px}
+.kpi b{display:block;font-size:1.4rem}
+.bars{display:flex;align-items:flex-end;gap:3px;height:130px}
+.bars div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;font-size:.7rem;color:var(--mut)}
+.bars i{display:block;background:var(--acc);border-radius:4px 4px 0 0}
+#donut{width:150px;height:150px;border-radius:50%;margin:auto;-webkit-mask:radial-gradient(circle,#0000 45%,#000 46%);mask:radial-gradient(circle,#0000 45%,#000 46%)}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;width:min(94vw,440px);max-height:90dvh}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="app" hidden>
+<div id="status" role="status"></div>
+<div id="tab-timer">
+<section><div id="last"></div></section>
+<section id="remind" hidden><p>Dein letztes JSON-Backup ist über 3 Tage her oder fehlt.</p><button type="button" class="pri" data-a="json">Backup herunterladen</button></section>
+<section>
+<div class="row" id="sides"><button type="button" data-s="L">Links</button><button type="button" data-s="R">Rechts</button><button type="button" data-s="B">Beide</button></div>
+<div id="clock">00:00</div>
+<div class="row"><label>Start<input id="tStart" readonly></label><label>Stopp<input id="tStop" readonly></label></div>
+<div class="row"><button type="button" class="pri" data-a="toggle" id="toggle">Start</button><button type="button" data-a="stop">Stopp & Speichern</button></div>
+<div class="row"><button type="button" data-a="add">Manuell nachtragen</button></div>
+</section>
+<section><h2>Verlauf</h2><div id="list"></div><button type="button" data-a="more" id="more">Mehr anzeigen</button></section>
+</div>
+<div id="tab-stats" hidden>
+<section><select id="range" aria-label="Zeitraum"><option value="1">Heute</option><option value="7" selected>7 Tage</option><option value="14">14 Tage</option><option value="30">30 Tage</option></select></section>
+<section class="kpi" id="kpi"></section>
+<section><h2>Minuten je Tag (letzte 7 Tage)</h2><div class="bars" id="week"></div></section>
+<section><h2>Seitenverteilung (Anzahl)</h2><div id="donut"></div><p id="legend"></p></section>
+<section><h2>24-Stunden-Rhythmus (Starts je Stunde)</h2><div class="bars" id="hours"></div></section>
+</div>
+<div id="tab-data" hidden>
+<section><h2>Backup</h2>
+<div class="row"><button type="button" class="pri" data-a="json">JSON-Export</button><button type="button" data-a="csv">CSV-Export</button></div>
+<div class="row"><button type="button" data-a="import">JSON-Import</button></div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<p><small id="info"></small></p></section>
+<section><h2>Automatische Snapshots</h2><div id="snaps"></div></section>
+<section><h2>Einstellungen</h2>
+<div class="row"><button type="button" data-a="dark">Nachtmodus</button></div>
+<div class="row"><button type="button" data-a="demo">Beispieldaten laden</button><button type="button" data-a="nodemo">Beispiele löschen</button></div></section>
+</div>
+</main>
+<nav><button type="button" data-tab="timer" aria-pressed="true">Timer</button><button type="button" data-tab="stats">Statistik</button><button type="button" data-tab="data">Backup</button></nav>
+<dialog id="edit"><h2>Eintrag</h2>
+<label>Datum (Start)<input type="date" id="eDate"></label>
+<div class="row"><label>Start<input type="time" id="eStart"></label><label>Stopp<input type="time" id="eEnd"></label></div>
+<div class="row"><label>Dauer (Minuten)<input type="number" id="eDur" min="1" max="720" step="any" inputmode="decimal"></label><label>Seite<select id="eSide"><option value="L">Links</option><option value="R">Rechts</option><option value="B">Beide</option></select></label></div>
+<div class="row"><button type="button" data-a="close">Abbrechen</button><button type="button" class="pri" data-a="saveEntry">Speichern</button></div></dialog>
+<dialog id="imp"><p id="impText"></p>
+<div class="row"><button type="button" class="pri" data-a="merge">Zusammenführen</button><button type="button" data-a="replace">Ersetzen</button></div>
+<div class="row"><button type="button" data-a="close">Abbrechen</button></div></dialog>
+<script>
+'use strict';
+const KEY='stilltracker.v2', $=id=>document.getElementById(id), DAY=864e5;
+const NAMES={L:'Links',R:'Rechts',B:'Beide'};
+const idle=()=>({isRunning:false,side:'L',startedAt:0,accumulatedSec:0,lastUpdated:0,firstStart:0});
+let S={rev:0,entries:[],timer:idle(),dark:matchMedia('(prefers-color-scheme: dark)').matches,lastBackup:0};
+let db=null,snaps=[],shown=20,editId=null,pending=[],readOnly=false;
+
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+function openDB(){const r=indexedDB.open('stilltracker',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');return Promise.race([req(r),new Promise((_,no)=>setTimeout(()=>no(Error('Zeitlimit')),4000))])}
+const get=k=>req(db.transaction('kv').objectStore('kv').get(k));
+function put(k,v){return new Promise((ok,no)=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error)})}
+const status=t=>$('status').textContent=t;
+function readLS(){const t=localStorage.getItem(KEY);return t?JSON.parse(t):null}
+
+async function save(){
+ if(readOnly)return;
+ S.rev=Math.max(Date.now(),S.rev+1);
+ const copy=JSON.parse(JSON.stringify(S));let ls=false,idb=false;
+ try{localStorage.setItem(KEY,JSON.stringify(copy));ls=true}catch(e){}
+ render();
+ try{if(db){await put('state',copy);idb=true}}catch(e){}
+ status(idb?'Gespeichert lokal':ls?'Gespeichert (nur Ersatzspeicher)':'Speichern fehlgeschlagen! Bitte JSON exportieren.');
+}
+async function snapshot(force){
+ if(!db||!S.entries.length||(!force&&snaps[0]&&Date.now()-snaps[0].at<DAY))return;
+ snaps=[{at:Date.now(),entries:S.entries.slice()},...snaps].slice(0,3);
+ try{await put('snaps',snaps)}catch(e){status('Snapshot fehlgeschlagen')}
+}
+
+function side(v){const s=String(v||'').toLowerCase();return /^(l|left|links)$/.test(s)?'L':/^(r|right|rechts)$/.test(s)?'R':'B'}
+function ms(v,date){if(v==null||v==='')return NaN;if(typeof v==='number')return v<1e11?v*1000:v;
+ if(/^\d{1,2}:\d{2}/.test(v)&&date)v=date+'T'+v.padStart(5,'0');
+ const m=String(v).match(/^(\d{1,2})\.(\d{1,2})\.(\d{4}),?\s*(.*)$/);if(m)v=`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}T${m[4]||'00:00'}`;
+ return Date.parse(v)}
+function norm(o){
+ if(!o||typeof o!=='object')return null;
+ let start=ms(o.start??o.startTime??o.startedAt??o.timestamp??o.time,o.date), end=ms(o.end??o.endTime??o.stop??o.stopTime,o.date);
+ if(isNaN(start))start=ms(o.date);
+ if(end<start&&end>start-DAY)end+=DAY;
+ let dur=o.dur??o.durationSec??o.durationSeconds;
+ if(dur==null&&o.durationMin!=null)dur=o.durationMin*60;
+ if(dur==null&&o.durationMinutes!=null)dur=o.durationMinutes*60;
+ if(dur==null&&(o.leftSec!=null||o.rightSec!=null))dur=(+o.leftSec||0)+(+o.rightSec||0);
+ if(dur==null&&o.duration!=null){const d=+o.duration,span=(end-start)/1000;dur=span>0?(Math.abs(d*60-span)<Math.abs(d-span)?d*60:d):d>180?d:d*60}
+ if(dur==null)dur=(end-start)/1000;
+ dur=Math.round(+dur);
+ if(isNaN(start)&&!isNaN(end))start=end-dur*1000;
+ if(isNaN(start)||!(dur>=0&&dur<=86400))return null;
+ if(isNaN(end))end=start+dur*1000;
+ const s=side(o.side??o.breast??o.seite);
+ return{id:String(o.id??start+'-'+s).replace(/[^\w.-]/g,'_'),start,end,dur,side:s,sample:!!o.sample}
+}
+function extract(d){const a=Array.isArray(d)?d:d&&(d.entries||d.sessions||d.logs||d.history||d.feedings||d.data);return Array.isArray(a)?a:a&&a!==d?extract(a):null}
+function merge(a,b){const out=[...a],seen=new Set();const keys=e=>['i'+e.id,'t'+Math.round(e.start/60000)+e.side];
+ a.forEach(e=>keys(e).forEach(k=>seen.add(k)));
+ for(const e of b){if(keys(e).some(k=>seen.has(k)))continue;keys(e).forEach(k=>seen.add(k));out.push(e)}
+ return out.sort((x,y)=>y.start-x.start)}
+function legacy(){let all=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k===KEY||!/still|feed|nurs|baby/i.test(k))continue;
+ try{all=merge(all,(extract(JSON.parse(localStorage.getItem(k)))||[]).map(norm).filter(Boolean))}catch(e){}}return all}
+
+const pad=n=>String(n).padStart(2,'0');
+const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const iso=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const mins=s=>Math.round(s/60)+' min';
+const elapsed=()=>{const t=S.timer;return t.accumulatedSec+(t.isRunning?Math.max(0,(Date.now()-t.startedAt)/1000):0)};
+function ago(t){const m=Math.max(0,Math.floor((Date.now()-t)/60000));return m<60?m+' min':Math.floor(m/60)+' h '+m%60+' min'}
+function tick(){
+ const t=S.timer,s=Math.floor(elapsed()),h=Math.floor(s/3600);
+ $('clock').textContent=(h?h+':':'')+pad(Math.floor(s/60)%60)+':'+pad(s%60);
+ $('tStart').value=t.firstStart?hm(t.firstStart):'–';
+ $('tStop').value=t.firstStart?hm(t.isRunning?Date.now():t.lastUpdated):'–';
+ const e=S.entries[0];
+ $('last').textContent=e?`Letztes Stillen: vor ${ago(e.end)} (${NAMES[e.side]}, ${mins(e.dur)}, ${hm(e.start)} Uhr)`:'Letztes Stillen: noch kein Eintrag';
+}
+function bars(id,vals,labels){const max=Math.max(1,...vals);$(id).innerHTML=vals.map((v,i)=>`<div title="${v}">${id==='week'?v:''}<i style="height:${v/max*80}%"></i>${labels[i]}</div>`).join('')}
+function render(){
+ const t=S.timer;document.documentElement.classList.toggle('dark',S.dark);
+ document.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===t.side));
+ $('toggle').textContent=t.isRunning?'Pause':t.firstStart?'Weiter':'Start';
+ $('list').innerHTML=S.entries.slice(0,shown).map(e=>`<div class="item"><b>${new Date(e.start).toLocaleDateString('de-DE')}, ${hm(e.start)}–${hm(e.end)}</b><br>${NAMES[e.side]}, ${mins(e.dur)}${e.sample?' (Beispiel)':''}<div class="row"><button type="button" data-a="edit" data-id="${e.id}">Bearbeiten</button><button type="button" data-a="del" data-id="${e.id}">Löschen</button></div></div>`).join('')||'Starte den Timer oder trage ein Stillen nach.';
+ $('more').hidden=S.entries.length<=shown;
+ $('remind').hidden=!S.entries.some(e=>!e.sample)||Date.now()-S.lastBackup<3*DAY;
+ const from=new Date();from.setHours(0,0,0,0);from.setDate(from.getDate()-$('range').value+1);
+ const f=S.entries.filter(e=>e.start>=+from),sum=f.reduce((a,e)=>a+e.dur,0);
+ $('kpi').innerHTML=[['Stillmahlzeiten',f.length],['Gesamtdauer',mins(sum)],['Ø Dauer',f.length?mins(sum/f.length):'–'],['Ø Abstand (Start zu Start)',f.length>1?ago(Date.now()-(f[0].start-f[f.length-1].start)/(f.length-1)):'–']].map(k=>`<div><small>${k[0]}</small><b>${k[1]}</b></div>`).join('');
+ const days=[6,5,4,3,2,1,0].map(n=>{const d=new Date();d.setDate(d.getDate()-n);return d});
+ bars('week',days.map(d=>Math.round(S.entries.filter(e=>iso(e.start)===iso(d)).reduce((a,e)=>a+e.dur,0)/60)),days.map(d=>d.toLocaleDateString('de-DE',{weekday:'short'})));
+ const c=['L','R','B'].map(s=>f.filter(e=>e.side===s).length),p=n=>n/(f.length||1)*100;
+ $('donut').style.background=f.length?`conic-gradient(var(--l) 0 ${p(c[0])}%,var(--r) 0 ${p(c[0]+c[1])}%,var(--b) 0)`:'var(--line)';
+ $('legend').innerHTML=['L','R','B'].map((s,i)=>`<span style="color:var(--${s.toLowerCase()})">●</span> ${NAMES[s]}: ${c[i]} (${Math.round(p(c[i]))} %)`).join('<br>');
+ const h=Array(24).fill(0);f.forEach(e=>h[new Date(e.start).getHours()]++);
+ bars('hours',h,h.map((_,i)=>i%6?'&nbsp;':i));
+ $('info').textContent='Letztes JSON-Backup: '+(S.lastBackup?new Date(S.lastBackup).toLocaleString('de-DE'):'noch nie');
+ $('snaps').innerHTML=snaps.map((s,i)=>`<div class="item">${new Date(s.at).toLocaleString('de-DE')}, ${s.entries.length} Einträge<div class="row"><button type="button" data-a="restore" data-id="${i}">Zurückholen</button><button type="button" data-a="snapDl" data-id="${i}">Download</button></div></div>`).join('')||'Noch kein Snapshot.';
+ tick();
+}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
+const exportJSON=(entries,at)=>download(`still-backup_${iso(at)}.json`,JSON.stringify({version:2,exported:new Date(at).toISOString(),entries},null,1),'application/json');
+
+function openEdit(e){editId=e?e.id:null;const now=Date.now();
+ $('eDate').value=iso(e?e.start:now-9e5);$('eStart').value=hm(e?e.start:now-9e5);$('eEnd').value=hm(e?e.end:now);$('eDur').value=e?Math.round(e.dur/6)/10:15;$('eSide').value=e?e.side:S.timer.side;$('edit').showModal()}
+const clockMin=v=>{const[h,m]=v.split(':');return h*60+ +m};
+function shift(v,d){const x=((Math.round(clockMin(v)+d))%1440+1440)%1440;return pad(Math.floor(x/60))+':'+pad(x%60)}
+$('eEnd').oninput=()=>{if($('eStart').value&&$('eEnd').value)$('eDur').value=(clockMin($('eEnd').value)-clockMin($('eStart').value)+1440)%1440};
+$('eStart').oninput=$('eDur').oninput=()=>{const d=+$('eDur').value;if(d>0&&$('eStart').value)$('eEnd').value=shift($('eStart').value,d)};
+
+const actions={
+ toggle(){const t=S.timer,n=Date.now();if(t.isRunning){t.accumulatedSec=elapsed();t.isRunning=false}else{t.isRunning=true;t.startedAt=n;t.firstStart=t.firstStart||n}t.lastUpdated=n;save()},
+ async stop(){const t=S.timer;if(!t.firstStart)return;const n=Date.now(),dur=Math.round(elapsed());
+  S.entries=merge([{id:'e'+n,start:t.firstStart,end:t.isRunning?n:t.lastUpdated,dur,side:t.side}],S.entries);
+  S.timer={...idle(),side:t.side,lastUpdated:n};await save();await snapshot();render()},
+ add(){openEdit()},
+ edit(id){openEdit(S.entries.find(e=>e.id===id))},
+ del(id){if(confirm('Eintrag löschen?')){S.entries=S.entries.filter(e=>e.id!==id);save()}},
+ saveEntry(){const start=ms($('eDate').value+'T'+$('eStart').value),dur=Math.round($('eDur').value*60);
+  if(isNaN(start)||!(dur>0&&dur<=43200)){alert('Bitte Datum, Start und eine Dauer von 1 bis 720 Minuten angeben.');return}
+  if(start>Date.now()){alert('Der Start liegt in der Zukunft. Bitte Datum und Uhrzeit prüfen.');return}
+  const e={id:editId||'m'+Date.now(),start,end:start+dur*1000,dur,side:$('eSide').value};
+  S.entries=[e,...S.entries.filter(x=>x.id!==e.id)].sort((a,b)=>b.start-a.start);$('edit').close();save()},
+ close(){$('edit').close();$('imp').close()},
+ more(){shown+=20;render()},
+ json(){exportJSON(S.entries,Date.now());S.lastBackup=Date.now();save()},
+ csv(){download(`stillen_${iso(Date.now())}.csv`,'\ufeffDatum;Start;Stopp;Dauer (min);Seite\r\n'+S.entries.map(e=>[new Date(e.start).toLocaleDateString('de-DE'),hm(e.start),hm(e.end),String(Math.round(e.dur/6)/10).replace('.',','),NAMES[e.side]].join(';')).join('\r\n'),'text/csv')},
+ import(){$('file').click()},
+ async merge(){$('imp').close();await snapshot(true);S.entries=merge(S.entries,pending);save()},
+ async replace(){if(!confirm('Alle vorhandenen Einträge ersetzen?'))return;$('imp').close();await snapshot(true);S.entries=merge([],pending);save()},
+ restore(i){if(confirm('Fehlende Einträge aus diesem Snapshot zurückholen?')){S.entries=merge(S.entries,snaps[i].entries);save()}},
+ snapDl(i){exportJSON(snaps[i].entries,snaps[i].at)},
+ dark(){S.dark=!S.dark;save()},
+ demo(){if(!confirm('Beispieldaten zusätzlich laden?'))return;const d=[];for(let i=1;i<50;i++){const start=Date.now()-i*105*60000,dur=480+(i*137)%900;d.push({id:'demo'+i,start,end:start+dur*1000,dur,side:'LRB'[i%3],sample:true})}S.entries=merge(S.entries.filter(e=>!e.sample),d);save()},
+ nodemo(){S.entries=S.entries.filter(e=>!e.sample);save()}
+};
+document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.tab){['timer','stats','data'].forEach(n=>$('tab-'+n).hidden=n!==d.tab);document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-pressed',x===b));scrollTo(0,0);return}
+ if($('app').hidden)return;
+ if(d.s){S.timer.side=d.s;S.timer.lastUpdated=S.timer.isRunning||!S.timer.firstStart?Date.now():S.timer.lastUpdated;save()}
+ else if(actions[d.a])actions[d.a](d.id)});
+$('range').onchange=render;
+$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;
+ try{const raw=extract(JSON.parse((await f.text()).replace(/^\ufeff/,'')));if(!raw)throw 0;pending=raw.map(norm).filter(Boolean);if(!pending.length)throw 0;
+  const s=merge([],pending);$('impText').textContent=`${pending.length} von ${raw.length} Einträgen lesbar. Neuester: ${new Date(s[0].start).toLocaleString('de-DE')}, ${NAMES[s[0].side]}, ${mins(s[0].dur)}. Stimmt das?`;$('imp').showModal()}
+ catch(e){alert('Diese Datei konnte nicht gelesen werden. Es wurde nichts geändert.')}
+ $('file').value=''};
+function adopt(o){if(o&&o.rev>S.rev){S={...S,...o,timer:{...idle(),...o.timer}};return true}return false}
+function refresh(){try{if(adopt(readLS()))render();else tick()}catch(e){}}
+addEventListener('storage',refresh);addEventListener('pageshow',refresh);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+
+(async()=>{
+ let found=false,idbBad=false,lsBad=false;
+ try{db=await openDB()}catch(e){db=null}
+ if(db)try{found=adopt(await get('state'));snaps=await get('snaps')||[]}catch(e){idbBad=true}
+ try{if(adopt(readLS()))found=true}catch(e){lsBad=true}
+ readOnly=idbBad||(lsBad&&!found);
+ $('app').hidden=false;
+ if(readOnly)status('Speicher nicht lesbar. Zum Schutz wird nichts überschrieben. Bitte neu laden.');
+ else{if(!found){try{S.entries=legacy()}catch(e){}}await save();await snapshot()}
+ render();setInterval(tick,1000);
+ try{if(navigator.storage?.persist)await navigator.storage.persist()}catch(e){}
+})();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>status('Offline-Modus nicht verfügbar'));
+</script>
+</body>
+</html>
